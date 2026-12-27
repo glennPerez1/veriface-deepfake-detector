@@ -2,7 +2,7 @@
 
 A forensic screening tool for face images and short videos. Upload a photo or clip to detect faces, score them with a pre-trained vision classifier, and view a three-tier verdict (`Likely Real`, `Inconclusive`, `Likely AI-Manipulated`), face crops, and (for video) a frame-by-frame suspicious-moments timeline with a downloadable JSON report.
 
-> **Status: Phase 4 UI complete locally; `buildborderless/CommunityForensics-DeepfakeDet-ViT` set as default model (sigmoid output, own preprocessing).** Not deployed publicly yet. Fine-tuning notebook is ready for Colab T4 (`notebooks/finetune_community_forensics_colab.ipynb`); Phase 5 (video analysis) has not started.
+> **Status: Phase 4 UI complete locally; private fine-tuned model `Glenn115/veriface-community-forensics-finetuned` set as default (`REAL_MAX=0.05`, `FAKE_MIN=0.90`).** Not deployed publicly yet. Phase 5 (video analysis) has not started.
 
 > **Limitations:** VeriFace is a screening aid, not proof. Public classifiers often perform well on data similar to their training distribution and worse on unseen deepfake methods, compressed video, or poor lighting.
 
@@ -15,7 +15,8 @@ A forensic screening tool for face images and short videos. Upload a photo or cl
 | Face Detection | MediaPipe Face Detector (`blaze_face_short_range.tflite`), MTCNN fallback only if needed |
 | Model A | [`dima806/deepfake_vs_real_image_detection`](https://huggingface.co/dima806/deepfake_vs_real_image_detection) (ViT) |
 | Model B | [`prithivMLmods/Deepfake-Detect-Siglip2`](https://huggingface.co/prithivMLmods/Deepfake-Detect-Siglip2) (SigLIP2) |
-| Default Model (Model C) | [`buildborderless/CommunityForensics-DeepfakeDet-ViT`](https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT) (ViT-Small 384, single-logit sigmoid) |
+| Base Model (Model C) | [`buildborderless/CommunityForensics-DeepfakeDet-ViT`](https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT) (ViT-Small 384, single-logit sigmoid, MIT) |
+| Default Model | `Glenn115/veriface-community-forensics-finetuned` (private HF repo; requires `HF_TOKEN` for remote loading; non-commercial research/portfolio only) |
 | Video | OpenCV |
 | Charts | Plotly |
 | Hosting | Streamlit Community Cloud (one model cached at a time) |

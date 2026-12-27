@@ -24,7 +24,8 @@ BLAZE_FACE_MODEL_PATH: Path = MODELS_DIR / "blaze_face_short_range.tflite"
 MODEL_A_ID: str = "dima806/deepfake_vs_real_image_detection"
 MODEL_B_ID: str = "prithivMLmods/Deepfake-Detect-Siglip2"
 MODEL_C_ID: str = "buildborderless/CommunityForensics-DeepfakeDet-ViT"
-DEFAULT_MODEL_ID: str = MODEL_C_ID  # Selected after Track B untouched 108-image check
+FINE_TUNED_MODEL_ID: str = "Glenn115/veriface-community-forensics-finetuned"  # Private HF repo
+DEFAULT_MODEL_ID: str = FINE_TUNED_MODEL_ID  # Approved after validation-threshold check
 
 
 def _detect_device() -> str:
@@ -60,8 +61,8 @@ VERDICT_REAL: str = "Likely Real"
 VERDICT_INCONCLUSIVE: str = "Inconclusive"
 VERDICT_MANIPULATED: str = "Likely AI-Manipulated"
 
-REAL_MAX: float = 0.35  # Fake score below this: Likely Real
-FAKE_MIN: float = 0.65  # Fake score above this: Likely AI-Manipulated
+REAL_MAX: float = 0.05  # Fake score below this: Likely Real (validation-selected)
+FAKE_MIN: float = 0.90  # Fake score above this: Likely AI-Manipulated (validation-selected)
 TOP_K_FRACTION: float = 0.3  # Share of most suspicious frames used in aggregation
 MIN_VALID_FRAMES: int = 5  # Fewer valid frames than this: Inconclusive
 

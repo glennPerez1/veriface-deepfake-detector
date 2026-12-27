@@ -14,6 +14,7 @@ Key guarantees:
 from __future__ import annotations
 
 import gc
+import os
 from dataclasses import dataclass
 from typing import Any, Literal, Sequence
 
@@ -27,14 +28,14 @@ from transformers import (
     ViTImageProcessor,
 )
 
-from src.config import BATCH_SIZE, DEFAULT_MODEL_ID, DEVICE, MODEL_C_ID
+from src.config import BATCH_SIZE, DEFAULT_MODEL_ID, DEVICE, FINE_TUNED_MODEL_ID, MODEL_C_ID
 from src.schemas import FaceCrop
 
 OutputMode = Literal["softmax", "sigmoid"]
 
 # Single-logit sigmoid models explicitly verified against their official model card
 # (output polarity: sigmoid(logit) == probability of Fake/AI-generated).
-SIGMOID_FAKE_MODELS: frozenset[str] = frozenset({MODEL_C_ID})
+SIGMOID_FAKE_MODELS: frozenset[str] = frozenset({MODEL_C_ID, FINE_TUNED_MODEL_ID})
 
 _FAKE_TOKENS: tuple[str, ...] = (
     "deepfake",
@@ -161,18 +162,20 @@ def load_classifier(model_id: str = DEFAULT_MODEL_ID) -> LoadedClassifier:
     if _LOADED_CACHE:
         clear_classifier_cache()
 
+    hf_token = os.environ.get("HF_TOKEN") or None
+
     if model_id in SIGMOID_FAKE_MODELS:
         # Use CommunityForensics' own ViTImageProcessor (shortest_edge=440,
         # center_crop=384, CLIP normalization) and single-logit sigmoid output.
-        processor = ViTImageProcessor.from_pretrained(model_id)
-        model = ViTForImageClassification.from_pretrained(model_id)
+        processor = ViTImageProcessor.from_pretrained(model_id, token=hf_token)
+        model = ViTForImageClassification.from_pretrained(model_id, token=hf_token)
         _verify_community_forensics_config(model.config)
-        id2label = {0: "Fake (sigmoid logit > 0.5)"}
+        id2label = {0: "Fake (sigmoid logit > threshold)"}
         real_idx, fake_idx = -1, 0
         output_mode: OutputMode = "sigmoid"
     else:
-        processor = AutoImageProcessor.from_pretrained(model_id)
-        model = AutoModelForImageClassification.from_pretrained(model_id)
+        processor = AutoImageProcessor.from_pretrained(model_id, token=hf_token)
+        model = AutoModelForImageClassification.from_pretrained(model_id, token=hf_token)
         id2label, real_idx, fake_idx = resolve_label_indices(model.config.id2label)
         output_mode = "softmax"
 

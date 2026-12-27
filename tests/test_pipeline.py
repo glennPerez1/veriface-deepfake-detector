@@ -21,6 +21,7 @@ from src.classifier import (
 from src.config import (
     DEFAULT_MODEL_ID,
     FAKE_MIN,
+    FINE_TUNED_MODEL_ID,
     MODEL_A_ID,
     MODEL_C_ID,
     REAL_MAX,
@@ -123,8 +124,8 @@ def test_single_model_cache_evicts_previous_model(monkeypatch: pytest.MonkeyPatc
         "m1": {0: "Real", 1: "Fake"},
         "m2": {0: "Fake", 1: "Real"},
     }
-    monkeypatch.setattr(classifier.AutoImageProcessor, "from_pretrained", lambda mid: f"proc-{mid}")
-    monkeypatch.setattr(classifier.AutoModelForImageClassification, "from_pretrained", lambda mid: _FakeModel(maps[mid]))
+    monkeypatch.setattr(classifier.AutoImageProcessor, "from_pretrained", lambda mid, token=None: f"proc-{mid}")
+    monkeypatch.setattr(classifier.AutoModelForImageClassification, "from_pretrained", lambda mid, token=None: _FakeModel(maps[mid]))
 
     b1 = load_classifier("m1")
     assert b1.fake_idx == 1
@@ -160,19 +161,19 @@ def test_analyze_image_happy_path_and_multi_face(monkeypatch: pytest.MonkeyPatch
         det_confidence=0.95,
     )
     monkeypatch.setattr(pipeline, "detect_faces", lambda _img: [large_face, small_face])
-    monkeypatch.setattr(pipeline, "predict_batch", lambda _crops, model_id="": [0.82])
+    monkeypatch.setattr(pipeline, "predict_batch", lambda _crops, model_id="": [0.94])
 
     img = np.zeros((400, 400, 3), dtype=np.uint8)
     result = analyze_image(img, model_id="mock-model")
 
     assert result.media_type == "image"
     assert result.verdict == VERDICT_MANIPULATED
-    assert result.fake_score == pytest.approx(0.82)
+    assert result.fake_score == pytest.approx(0.94)
     assert result.faces_found == 2
     assert result.frames_sampled == 1
     assert len(result.frames) == 1
     assert result.frames[0].face is large_face
-    assert result.frames[0].real_score == pytest.approx(0.18)
+    assert result.frames[0].real_score == pytest.approx(0.06)
     assert any("2 faces" in w for w in result.warnings)
 
 
@@ -230,7 +231,7 @@ def test_build_json_report_excludes_pixels_and_preserves_fields(
         det_confidence=0.94,
     )
     monkeypatch.setattr(pipeline, "detect_faces", lambda _img: [face])
-    monkeypatch.setattr(pipeline, "predict_batch", lambda _crops, model_id="": [0.78])
+    monkeypatch.setattr(pipeline, "predict_batch", lambda _crops, model_id="": [0.93])
 
     res = analyze_image(np.zeros((200, 200, 3), dtype=np.uint8), model_id="mock-model")
     raw_json = build_json_report(res)
@@ -238,7 +239,7 @@ def test_build_json_report_excludes_pixels_and_preserves_fields(
 
     assert parsed["media_type"] == "image"
     assert parsed["verdict"] == VERDICT_MANIPULATED
-    assert parsed["fake_score"] == pytest.approx(0.78)
+    assert parsed["fake_score"] == pytest.approx(0.93)
     assert parsed["faces_found"] == 1
     assert parsed["frames"][0]["bbox_xyxy"] == [10, 20, 130, 140]
     assert "image" not in parsed["frames"][0]
@@ -246,7 +247,10 @@ def test_build_json_report_excludes_pixels_and_preserves_fields(
 
 
 def test_default_model_is_community_forensics_sigmoid() -> None:
-    assert DEFAULT_MODEL_ID == MODEL_C_ID
+    assert DEFAULT_MODEL_ID == FINE_TUNED_MODEL_ID
+    assert REAL_MAX == pytest.approx(0.05)
+    assert FAKE_MIN == pytest.approx(0.90)
+    assert classifier.uses_full_image_preprocessing(FINE_TUNED_MODEL_ID) is True
     assert classifier.uses_full_image_preprocessing(MODEL_C_ID) is True
     assert classifier.uses_full_image_preprocessing(MODEL_A_ID) is False
 

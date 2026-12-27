@@ -195,14 +195,22 @@ def render_verdict_card(result: AnalysisResult) -> None:
 
     bar_html = ""
     if result.fake_score is not None:
+        real_pct = max(0.0, min(100.0, REAL_MAX * 100.0))
+        fake_pct = max(real_pct, min(100.0, FAKE_MIN * 100.0))
+        track_bg = (
+            f"linear-gradient(90deg, "
+            f"rgba(47, 191, 113, 0.55) 0%, rgba(47, 191, 113, 0.55) {real_pct:.1f}%, "
+            f"rgba(242, 177, 52, 0.45) {real_pct:.1f}%, rgba(242, 177, 52, 0.45) {fake_pct:.1f}%, "
+            f"rgba(239, 91, 91, 0.55) {fake_pct:.1f}%, rgba(239, 91, 91, 0.55) 100%)"
+        )
         bar_html = (
-            f'<div class="vf-score-track" aria-hidden="true">'
+            f'<div class="vf-score-track" style="background: {track_bg};" aria-hidden="true">'
             f'<div class="vf-score-marker" style="left: {marker_pct:.1f}%;"></div>'
             f"</div>"
             f'<div class="vf-score-scale">'
             f"<span>0%</span>"
-            f"<span>{int(REAL_MAX * 100)}%</span>"
-            f"<span>{int(FAKE_MIN * 100)}%</span>"
+            f"<span>{int(round(real_pct))}%</span>"
+            f"<span>{int(round(fake_pct))}%</span>"
             f"<span>100%</span>"
             f"</div>"
         )

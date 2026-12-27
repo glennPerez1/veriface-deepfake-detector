@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import streamlit as st
@@ -10,6 +11,7 @@ import streamlit as st
 from src.classifier import load_classifier
 from src.config import (
     DEFAULT_MODEL_ID,
+    FINE_TUNED_MODEL_ID,
     MAX_UPLOAD_MB,
     MAX_VIDEO_SECONDS,
     MODEL_A_ID,
@@ -44,9 +46,22 @@ apply_theme()
 render_brand_header()
 
 
+def _sync_hf_token_from_secrets() -> None:
+    """Propagate HF_TOKEN from Streamlit secrets to env for private model loading."""
+    if os.environ.get("HF_TOKEN"):
+        return
+    try:
+        token = st.secrets.get("HF_TOKEN")
+    except Exception:
+        return
+    if token:
+        os.environ["HF_TOKEN"] = str(token)
+
+
 @st.cache_resource(max_entries=1, show_spinner=False)
 def _cached_model_id(model_id: str) -> str:
     """Keep at most one loaded model cached across Streamlit reruns."""
+    _sync_hf_token_from_secrets()
     load_classifier(model_id)
     return model_id
 
@@ -146,7 +161,7 @@ render_experimental_notice()
 # Controls bar: model selector & upload limits
 ctrl_left, ctrl_right = st.columns([2, 1])
 with ctrl_left:
-    model_options = [MODEL_C_ID, MODEL_A_ID, MODEL_B_ID]
+    model_options = [FINE_TUNED_MODEL_ID, MODEL_C_ID, MODEL_A_ID, MODEL_B_ID]
     current_idx = (
         model_options.index(st.session_state["selected_model"])
         if st.session_state["selected_model"] in model_options
