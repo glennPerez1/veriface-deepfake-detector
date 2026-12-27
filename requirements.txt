@@ -1,7 +1,12 @@
-# Runtime dependencies — Python 3.11 (Phase 2 verified pins)
-# Note: mediapipe==1.5.0 requires opencv-contrib-python (not opencv-python-headless).
-# PyTorch (CPU build for Streamlit Community Cloud) will be added in Phase 3.
+# Runtime dependencies — Python 3.11 (Phase 3 verified pins)
+# CPU build of PyTorch for Streamlit Community Cloud deployment.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+huggingface-hub==2.8.0
 mediapipe==1.5.0
 numpy==2.4.6
 opencv-contrib-python==5.1.0.95
 pillow==13.0.0
+safetensors==0.8.0
+torch==2.16.0+cpu
+transformers==5.27.1

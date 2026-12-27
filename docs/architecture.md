@@ -1,6 +1,6 @@
 # Architecture
 
-Placeholder — document the end-to-end VeriFace pipeline, module boundaries (`src/` vs `ui/` and `pages/`), and Streamlit Community Cloud single-model memory constraint.
+End-to-end VeriFace pipeline, keeping ML code in `src/` and Streamlit interface code in `ui/` and `pages/`. The UI calls only `analyze_image()` and `analyze_video()` and receives an `AnalysisResult`.
 
 ```text
 Upload -> validate (type, size, duration)
@@ -11,3 +11,12 @@ Upload -> validate (type, size, duration)
                -> aggregate (video) -> verdict bands
                -> UI: verdict, faces, timeline, JSON report
 ```
+
+## Phase 3 Notes
+
+- **Dynamic label mapping:** `src/classifier.py` reads `model.config.id2label` dynamically and never hardcodes class index `0` or `1`.
+- **Single-model memory limit:** `src/classifier.py` keeps at most one loaded model in memory at a time (evicting the previous model and calling `gc.collect()` before loading a new one) to fit Streamlit Community Cloud memory limits.
+
+## Phase 5 Design Note — Multi-Face Video Tracking
+
+- When multiple faces appear in a video, **track the same person across sampled frames** (e.g., matching detections across frames by bounding-box IoU / center proximity, seeded from the primary face) instead of independently picking the largest face on each frame. This prevents the timeline from silently jumping between two different people when head distance or camera framing changes.

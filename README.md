@@ -2,7 +2,7 @@
 
 A forensic screening tool for face images and short videos. Upload a photo or clip to detect faces, score them with a pre-trained vision classifier, and view a three-tier verdict (`Likely Real`, `Inconclusive`, `Likely AI-Manipulated`), face crops, and (for video) a frame-by-frame suspicious-moments timeline with a downloadable JSON report.
 
-> **Status: Phase 2 complete (validation, frame sampling, MediaPipe face cropping, and unit tests).** Classifier, UI, video aggregation, and evaluation features are not implemented yet.
+> **Status: Phase 3 complete (classifier, dynamic `id2label` mapping, verdict helper, and `analyze_image()` pipeline).** UI, video aggregation/tracking, and formal evaluation scripts are not implemented yet.
 
 > **Limitations:** VeriFace is a screening aid, not proof. Public classifiers often perform well on data similar to their training distribution and worse on unseen deepfake methods, compressed video, or poor lighting.
 
