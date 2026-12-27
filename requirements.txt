@@ -1,0 +1,2 @@
+# Runtime dependencies (pinned when installed and verified in Phase 2+)
+# Note: Use the CPU build of PyTorch for Streamlit Community Cloud deployment.

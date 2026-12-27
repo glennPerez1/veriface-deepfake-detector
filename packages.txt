@@ -1,0 +1,2 @@
+# System packages required by OpenCV / MediaPipe on Streamlit Community Cloud.
+# Verify and uncomment during Week 2 deployment (e.g., libgl1, libglib2.0-0).
