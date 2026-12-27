@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image
 
 from src.aggregator import to_verdict
-from src.classifier import predict_batch
+from src.classifier import predict_batch, uses_full_image_preprocessing
 from src.config import DEFAULT_MODEL_ID, NUM_FRAMES, VERDICT_INCONCLUSIVE
 from src.face_detector import detect_faces, select_primary_face
 from src.schemas import AnalysisResult, FrameResult
@@ -103,8 +103,19 @@ def analyze_image(
     assert primary_face is not None
     warnings.extend(face_warnings)
 
+    # CommunityForensics uses its own aspect-preserving resize + center-crop on full frames.
+    # Keep primary_face for crop preview and warnings, matching the Track B evaluation setup.
+    score_input: object = primary_face
+    if uses_full_image_preprocessing(model_id):
+        score_input = image_rgb
+        if len(faces) > 1:
+            warnings.append(
+                "Note: the default CommunityForensics model scores the full framed image "
+                "rather than only the largest cropped face."
+            )
+
     try:
-        fake_scores = predict_batch([primary_face], model_id=model_id)
+        fake_scores = predict_batch([score_input], model_id=model_id)  # type: ignore[list-item]
     except Exception as exc:
         warnings.append(f"Model failed to load or score image ({model_id}): {exc}")
         return AnalysisResult(

@@ -2,7 +2,7 @@
 
 A forensic screening tool for face images and short videos. Upload a photo or clip to detect faces, score them with a pre-trained vision classifier, and view a three-tier verdict (`Likely Real`, `Inconclusive`, `Likely AI-Manipulated`), face crops, and (for video) a frame-by-frame suspicious-moments timeline with a downloadable JSON report.
 
-> **Status: Phase 4 UI complete locally (theme, components, Home & Analyze pages, JSON report, all error states, experimental-model notice).** Not deployed publicly yet. Video analysis (Phase 5) and final model selection/evaluation (Track B / Phase 6) are pending.
+> **Status: Phase 4 UI complete locally; `buildborderless/CommunityForensics-DeepfakeDet-ViT` set as default model (sigmoid output, own preprocessing).** Not deployed publicly yet. Fine-tuning notebook is ready for Colab T4 (`notebooks/finetune_community_forensics_colab.ipynb`); Phase 5 (video analysis) has not started.
 
 > **Limitations:** VeriFace is a screening aid, not proof. Public classifiers often perform well on data similar to their training distribution and worse on unseen deepfake methods, compressed video, or poor lighting.
 
@@ -15,6 +15,7 @@ A forensic screening tool for face images and short videos. Upload a photo or cl
 | Face Detection | MediaPipe Face Detector (`blaze_face_short_range.tflite`), MTCNN fallback only if needed |
 | Model A | [`dima806/deepfake_vs_real_image_detection`](https://huggingface.co/dima806/deepfake_vs_real_image_detection) (ViT) |
 | Model B | [`prithivMLmods/Deepfake-Detect-Siglip2`](https://huggingface.co/prithivMLmods/Deepfake-Detect-Siglip2) (SigLIP2) |
+| Default Model (Model C) | [`buildborderless/CommunityForensics-DeepfakeDet-ViT`](https://huggingface.co/buildborderless/CommunityForensics-DeepfakeDet-ViT) (ViT-Small 384, single-logit sigmoid) |
 | Video | OpenCV |
 | Charts | Plotly |
 | Hosting | Streamlit Community Cloud (one model cached at a time) |

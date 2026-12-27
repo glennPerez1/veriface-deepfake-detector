@@ -14,6 +14,7 @@ from src.config import (
     MAX_VIDEO_SECONDS,
     MODEL_A_ID,
     MODEL_B_ID,
+    MODEL_C_ID,
     NUM_FRAMES,
     SAMPLES_DIR,
 )
@@ -145,7 +146,7 @@ render_experimental_notice()
 # Controls bar: model selector & upload limits
 ctrl_left, ctrl_right = st.columns([2, 1])
 with ctrl_left:
-    model_options = [MODEL_A_ID, MODEL_B_ID]
+    model_options = [MODEL_C_ID, MODEL_A_ID, MODEL_B_ID]
     current_idx = (
         model_options.index(st.session_state["selected_model"])
         if st.session_state["selected_model"] in model_options

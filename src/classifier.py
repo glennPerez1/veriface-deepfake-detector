@@ -1,7 +1,12 @@
 """Pre-trained deepfake classifier loading and batched inference.
 
 Key guarantees:
-- Reads label order dynamically from model.config.id2label (never hardcodes 0 or 1).
+- Reads label order dynamically from model.config.id2label for multi-class softmax
+  checkpoints (never hardcodes class 0 or 1).
+- Supports the explicitly registered single-logit sigmoid checkpoint
+  `buildborderless/CommunityForensics-DeepfakeDet-ViT` with its own
+  ViTImageProcessor preprocessing (shortest_edge=440, center_crop=384, CLIP norm)
+  and July 2026 architecture assertions.
 - Holds at most ONE model in memory at a time for Streamlit Community Cloud limits.
 - Expects RGB images (H, W, 3) uint8 arrays, FaceCrop objects, or PIL Images.
 """
@@ -10,15 +15,26 @@ from __future__ import annotations
 
 import gc
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Literal, Sequence
 
 import numpy as np
 import torch
 from PIL import Image
-from transformers import AutoImageProcessor, AutoModelForImageClassification
+from transformers import (
+    AutoImageProcessor,
+    AutoModelForImageClassification,
+    ViTForImageClassification,
+    ViTImageProcessor,
+)
 
-from src.config import BATCH_SIZE, DEFAULT_MODEL_ID, DEVICE
+from src.config import BATCH_SIZE, DEFAULT_MODEL_ID, DEVICE, MODEL_C_ID
 from src.schemas import FaceCrop
+
+OutputMode = Literal["softmax", "sigmoid"]
+
+# Single-logit sigmoid models explicitly verified against their official model card
+# (output polarity: sigmoid(logit) == probability of Fake/AI-generated).
+SIGMOID_FAKE_MODELS: frozenset[str] = frozenset({MODEL_C_ID})
 
 _FAKE_TOKENS: tuple[str, ...] = (
     "deepfake",
@@ -41,7 +57,7 @@ _REAL_TOKENS: tuple[str, ...] = (
 
 @dataclass
 class LoadedClassifier:
-    """Bundle holding a loaded classifier, its image processor, and dynamic label map."""
+    """Bundle holding a loaded classifier, its image processor, and label/output metadata."""
 
     model_id: str
     processor: Any
@@ -50,12 +66,18 @@ class LoadedClassifier:
     real_idx: int
     fake_idx: int
     device: str
+    output_mode: OutputMode = "softmax"
 
 
 # Single-entry cache (max_entries=1) so only one model sits in RAM at a time.
-# In Phase 4, the Streamlit UI layer wraps access with st.cache_resource(max_entries=1)
+# The Streamlit UI layer wraps access with st.cache_resource(max_entries=1)
 # while keeping src/ free of direct Streamlit imports (AGENTS.md rule #8).
 _LOADED_CACHE: dict[str, LoadedClassifier] = {}
+
+
+def uses_full_image_preprocessing(model_id: str) -> bool:
+    """Return True for models trained on full aspect-preserved frames rather than tight crops."""
+    return model_id in SIGMOID_FAKE_MODELS
 
 
 def _normalize_id2label(raw_id2label: dict[Any, Any]) -> dict[int, str]:
@@ -111,6 +133,24 @@ def clear_classifier_cache() -> None:
         torch.cuda.empty_cache()
 
 
+def _verify_community_forensics_config(cfg: Any) -> None:
+    """Verify the fixed July 2026 CommunityForensics-DeepfakeDet-ViT checkpoint config."""
+    if getattr(cfg, "num_labels", None) != 1:
+        raise ValueError(
+            f"Expected CommunityForensics num_labels=1, got {getattr(cfg, 'num_labels', None)}."
+        )
+    if getattr(cfg, "num_attention_heads", None) != 6:
+        raise ValueError(
+            "Expected CommunityForensics num_attention_heads=6 (July 2026 fix), "
+            f"got {getattr(cfg, 'num_attention_heads', None)}."
+        )
+    if getattr(cfg, "intermediate_size", None) != 1536:
+        raise ValueError(
+            "Expected CommunityForensics intermediate_size=1536 (July 2026 fix), "
+            f"got {getattr(cfg, 'intermediate_size', None)}."
+        )
+
+
 def load_classifier(model_id: str = DEFAULT_MODEL_ID) -> LoadedClassifier:
     """Load and cache one classifier at a time (evicting any previously cached model)."""
     cached = _LOADED_CACHE.get(model_id)
@@ -121,9 +161,20 @@ def load_classifier(model_id: str = DEFAULT_MODEL_ID) -> LoadedClassifier:
     if _LOADED_CACHE:
         clear_classifier_cache()
 
-    processor = AutoImageProcessor.from_pretrained(model_id)
-    model = AutoModelForImageClassification.from_pretrained(model_id)
-    id2label, real_idx, fake_idx = resolve_label_indices(model.config.id2label)
+    if model_id in SIGMOID_FAKE_MODELS:
+        # Use CommunityForensics' own ViTImageProcessor (shortest_edge=440,
+        # center_crop=384, CLIP normalization) and single-logit sigmoid output.
+        processor = ViTImageProcessor.from_pretrained(model_id)
+        model = ViTForImageClassification.from_pretrained(model_id)
+        _verify_community_forensics_config(model.config)
+        id2label = {0: "Fake (sigmoid logit > 0.5)"}
+        real_idx, fake_idx = -1, 0
+        output_mode: OutputMode = "sigmoid"
+    else:
+        processor = AutoImageProcessor.from_pretrained(model_id)
+        model = AutoModelForImageClassification.from_pretrained(model_id)
+        id2label, real_idx, fake_idx = resolve_label_indices(model.config.id2label)
+        output_mode = "softmax"
 
     model.to(DEVICE)
     model.eval()
@@ -136,6 +187,7 @@ def load_classifier(model_id: str = DEFAULT_MODEL_ID) -> LoadedClassifier:
         real_idx=real_idx,
         fake_idx=fake_idx,
         device=DEVICE,
+        output_mode=output_mode,
     )
     _LOADED_CACHE[model_id] = bundle
     return bundle
@@ -149,8 +201,7 @@ def get_label_mapping(model_id: str = DEFAULT_MODEL_ID) -> dict[int, str]:
 def _to_pil_rgb(crop: FaceCrop | np.ndarray | Image.Image) -> Image.Image:
     """Convert a FaceCrop, RGB NumPy array, or PIL Image to an RGB PIL Image."""
     if isinstance(crop, FaceCrop):
-        arr = crop.image
-        return _to_pil_rgb(arr)
+        return _to_pil_rgb(crop.image)
     if isinstance(crop, Image.Image):
         return crop.convert("RGB")
     if isinstance(crop, np.ndarray):
@@ -168,9 +219,10 @@ def predict_batch(
     *,
     batch_size: int = BATCH_SIZE,
 ) -> list[float]:
-    """Score a sequence of RGB face crops and return the fake probability for each crop.
+    """Score a sequence of RGB images/crops and return fake probabilities in [0, 1].
 
-    Reads fake_idx dynamically from the model's config.id2label mapping.
+    Uses dynamic `fake_idx` softmax for multi-class `id2label` models, and
+    `torch.sigmoid(logits)` for registered single-logit sigmoid checkpoints.
     """
     if not crops:
         return []
@@ -190,9 +242,19 @@ def predict_batch(
                 for k, v in inputs.items()
             }
             outputs = bundle.model(**inputs)
-            probs = torch.softmax(outputs.logits, dim=-1)
-            for row in probs:
-                raw_score = float(row[bundle.fake_idx].item())
-                fake_scores.append(max(0.0, min(1.0, raw_score)))
+
+            if bundle.output_mode == "sigmoid":
+                probs = torch.sigmoid(outputs.logits).squeeze(-1)
+                if probs.ndim == 0:
+                    vals = [float(probs.item())]
+                else:
+                    vals = [float(x) for x in probs.tolist()]
+                for raw_score in vals:
+                    fake_scores.append(max(0.0, min(1.0, raw_score)))
+            else:
+                probs = torch.softmax(outputs.logits, dim=-1)
+                for row in probs:
+                    raw_score = float(row[bundle.fake_idx].item())
+                    fake_scores.append(max(0.0, min(1.0, raw_score)))
 
     return fake_scores

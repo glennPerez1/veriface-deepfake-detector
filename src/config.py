@@ -23,7 +23,8 @@ BLAZE_FACE_MODEL_PATH: Path = MODELS_DIR / "blaze_face_short_range.tflite"
 # ---------------------------------------------------------------------------
 MODEL_A_ID: str = "dima806/deepfake_vs_real_image_detection"
 MODEL_B_ID: str = "prithivMLmods/Deepfake-Detect-Siglip2"
-DEFAULT_MODEL_ID: str = MODEL_A_ID  # Revisit after Week 3 evaluation results
+MODEL_C_ID: str = "buildborderless/CommunityForensics-DeepfakeDet-ViT"
+DEFAULT_MODEL_ID: str = MODEL_C_ID  # Selected after Track B untouched 108-image check
 
 
 def _detect_device() -> str:

@@ -19,7 +19,10 @@ from src.classifier import (
     resolve_label_indices,
 )
 from src.config import (
+    DEFAULT_MODEL_ID,
     FAKE_MIN,
+    MODEL_A_ID,
+    MODEL_C_ID,
     REAL_MAX,
     VERDICT_INCONCLUSIVE,
     VERDICT_MANIPULATED,
@@ -240,3 +243,76 @@ def test_build_json_report_excludes_pixels_and_preserves_fields(
     assert parsed["frames"][0]["bbox_xyxy"] == [10, 20, 130, 140]
     assert "image" not in parsed["frames"][0]
     assert "disclaimer" in parsed
+
+
+def test_default_model_is_community_forensics_sigmoid() -> None:
+    assert DEFAULT_MODEL_ID == MODEL_C_ID
+    assert classifier.uses_full_image_preprocessing(MODEL_C_ID) is True
+    assert classifier.uses_full_image_preprocessing(MODEL_A_ID) is False
+
+
+def test_predict_batch_sigmoid_mode_single_and_multi(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _DummyProcessor:
+        def __call__(self, images: list[object], return_tensors: str = "pt") -> dict[str, torch.Tensor]:
+            assert return_tensors == "pt"
+            return {"pixel_values": torch.zeros((len(images), 3, 16, 16))}
+
+    class _DummySigmoidModel:
+        def __call__(self, pixel_values: torch.Tensor) -> SimpleNamespace:
+            n = pixel_values.shape[0]
+            logits = torch.tensor([[2.0], [-2.0], [0.0]], dtype=torch.float32)[:n]
+            return SimpleNamespace(logits=logits)
+
+    bundle = LoadedClassifier(
+        model_id=MODEL_C_ID,
+        processor=_DummyProcessor(),
+        model=_DummySigmoidModel(),
+        id2label={0: "Fake (sigmoid logit > 0.5)"},
+        real_idx=-1,
+        fake_idx=0,
+        device="cpu",
+        output_mode="sigmoid",
+    )
+    monkeypatch.setattr(classifier, "load_classifier", lambda _mid: bundle)
+
+    img = np.zeros((64, 64, 3), dtype=np.uint8)
+    s1 = predict_batch([img], model_id=MODEL_C_ID)
+    assert len(s1) == 1
+    assert s1[0] == pytest.approx(float(torch.sigmoid(torch.tensor(2.0)).item()), abs=1e-5)
+
+    s3 = predict_batch([img, img, img], model_id=MODEL_C_ID)
+    assert len(s3) == 3
+    assert s3[0] > 0.85 and s3[1] < 0.15 and s3[2] == pytest.approx(0.5, abs=1e-5)
+
+
+def test_analyze_image_passes_full_image_for_community_forensics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    small_face = FaceCrop(
+        image=np.zeros((100, 100, 3), dtype=np.uint8),
+        bbox=(0, 0, 100, 100),
+        det_confidence=0.90,
+    )
+    large_face = FaceCrop(
+        image=np.zeros((180, 180, 3), dtype=np.uint8),
+        bbox=(50, 50, 230, 230),
+        det_confidence=0.95,
+    )
+    seen_inputs: list[object] = []
+
+    def _fake_predict(crops: list[object], model_id: str = "") -> list[float]:
+        seen_inputs.extend(crops)
+        return [0.91]
+
+    monkeypatch.setattr(pipeline, "detect_faces", lambda _img: [large_face, small_face])
+    monkeypatch.setattr(pipeline, "predict_batch", _fake_predict)
+
+    full_img = np.full((320, 480, 3), 120, dtype=np.uint8)
+    res = analyze_image(full_img, model_id=MODEL_C_ID)
+
+    assert len(seen_inputs) == 1
+    assert isinstance(seen_inputs[0], np.ndarray)
+    assert seen_inputs[0].shape == (320, 480, 3)  # Full frame, not 180x180 crop
+    assert res.frames[0].face is large_face  # Crop preview still shows primary face
+    assert res.verdict == VERDICT_MANIPULATED
+    assert any("full framed image" in w.lower() for w in res.warnings)
