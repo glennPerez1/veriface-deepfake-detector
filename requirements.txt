@@ -1,4 +1,4 @@
-# Runtime dependencies — Python 3.11 (Phase 3 verified pins)
+# Runtime dependencies — Python 3.11 (Phase 4 verified pins)
 # CPU build of PyTorch for Streamlit Community Cloud deployment.
 --extra-index-url https://download.pytorch.org/whl/cpu
 
@@ -8,5 +8,6 @@ numpy==2.4.6
 opencv-contrib-python==5.1.0.95
 pillow==13.0.0
 safetensors==0.8.0
+streamlit==1.69.0
 torch==2.16.0+cpu
 transformers==5.27.1

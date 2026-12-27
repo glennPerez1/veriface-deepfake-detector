@@ -26,6 +26,7 @@ from src.config import (
     VERDICT_REAL,
 )
 from src.pipeline import analyze_image, analyze_video
+from src.report import build_json_report
 from src.schemas import FaceCrop
 
 
@@ -213,3 +214,29 @@ def test_analyze_image_no_face_and_corrupt_and_model_error(
 def test_analyze_video_not_implemented_in_phase3() -> None:
     with pytest.raises(NotImplementedError):
         analyze_video("dummy.mp4")
+
+
+def test_build_json_report_excludes_pixels_and_preserves_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    face = FaceCrop(
+        image=np.zeros((120, 120, 3), dtype=np.uint8),
+        bbox=(10, 20, 130, 140),
+        det_confidence=0.94,
+    )
+    monkeypatch.setattr(pipeline, "detect_faces", lambda _img: [face])
+    monkeypatch.setattr(pipeline, "predict_batch", lambda _crops, model_id="": [0.78])
+
+    res = analyze_image(np.zeros((200, 200, 3), dtype=np.uint8), model_id="mock-model")
+    raw_json = build_json_report(res)
+    parsed = json.loads(raw_json)
+
+    assert parsed["media_type"] == "image"
+    assert parsed["verdict"] == VERDICT_MANIPULATED
+    assert parsed["fake_score"] == pytest.approx(0.78)
+    assert parsed["faces_found"] == 1
+    assert parsed["frames"][0]["bbox_xyxy"] == [10, 20, 130, 140]
+    assert "image" not in parsed["frames"][0]
+    assert "disclaimer" in parsed
