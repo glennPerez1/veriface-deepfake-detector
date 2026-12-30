@@ -192,8 +192,8 @@ def analyze_video(
     model_id: str = DEFAULT_MODEL_ID,
     num_frames: int = NUM_FRAMES,
     *,
-    score_mode: VideoScoreMode = "auto",
-    agg_method: AggMethod = "top_k",
+    score_mode: VideoScoreMode = "full",
+    agg_method: AggMethod = "median",
     crop_margin: float = FACE_MARGIN,
     delete_after: bool = False,
 ) -> AnalysisResult:

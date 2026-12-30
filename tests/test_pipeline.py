@@ -428,3 +428,36 @@ def test_analyze_video_edge_cases_and_temp_cleanup(
     assert res_err.verdict == VERDICT_INCONCLUSIVE
     assert res_err.fake_score is None
     assert created_temps and not created_temps[0].exists()
+
+
+def test_analyze_video_defaults_are_full_and_median(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dummy_vid = tmp_path / "defaults.mp4"
+    dummy_vid.write_bytes(b"bytes")
+    frame_rgb = np.full((200, 300, 3), 100, dtype=np.uint8)
+    seen_inputs: list[object] = []
+
+    monkeypatch.setattr(pipeline, "validate_upload", lambda _p: ValidationResult(is_valid=True, media_type="video"))
+    monkeypatch.setattr(pipeline, "sample_frames", lambda _p, num_frames=16: [(i, i * 0.5, frame_rgb) for i in range(6)])
+    monkeypatch.setattr(
+        pipeline,
+        "detect_faces",
+        lambda _img, frame_index=0, timestamp_s=0.0, **_kw: [
+            FaceCrop(image=np.zeros((100, 100, 3), dtype=np.uint8), bbox=(10, 10, 110, 110), det_confidence=0.95, frame_index=frame_index, timestamp_s=timestamp_s)
+        ],
+    )
+
+    def _capture(crops: list[object], model_id: str = "") -> list[float]:
+        seen_inputs.extend(crops)
+        # Outlier 0.99 should NOT push median above 0.05!
+        return [0.01, 0.02, 0.03, 0.04, 0.05, 0.99]
+
+    monkeypatch.setattr(pipeline, "predict_batch", _capture)
+    res = analyze_video(dummy_vid, model_id=MODEL_A_ID, num_frames=6)
+
+    assert len(seen_inputs) == 6
+    assert all(isinstance(x, np.ndarray) and x.shape == (200, 300, 3) for x in seen_inputs)
+    # median([0.01, 0.02, 0.03, 0.04, 0.05, 0.99]) = 0.035 < 0.05 -> Likely Real
+    assert res.fake_score == pytest.approx(0.035)
+    assert res.verdict == VERDICT_REAL
