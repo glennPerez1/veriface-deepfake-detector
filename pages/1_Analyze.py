@@ -51,14 +51,15 @@ render_brand_header()
 
 def _sync_hf_token_from_secrets() -> None:
     """Propagate HF_TOKEN from Streamlit secrets to env for private model loading."""
-    if os.environ.get("HF_TOKEN"):
+    existing = os.environ.get("HF_TOKEN", "").strip()
+    if existing:
         return
     try:
         token = st.secrets.get("HF_TOKEN")
     except Exception:
         return
-    if token:
-        os.environ["HF_TOKEN"] = str(token)
+    if token and str(token).strip():
+        os.environ["HF_TOKEN"] = str(token).strip()
 
 
 @st.cache_resource(max_entries=1, show_spinner=False)

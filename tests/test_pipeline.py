@@ -461,3 +461,30 @@ def test_analyze_video_defaults_are_full_and_median(
     # median([0.01, 0.02, 0.03, 0.04, 0.05, 0.99]) = 0.035 < 0.05 -> Likely Real
     assert res.fake_score == pytest.approx(0.035)
     assert res.verdict == VERDICT_REAL
+
+
+def test_private_model_missing_and_invalid_hf_token_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_classifier_cache()
+
+    def _raise_401(*_a: object, **_kw: object) -> object:
+        raise RuntimeError("401 Client Error: Unauthorized for url")
+
+    monkeypatch.setattr(classifier.ViTImageProcessor, "from_pretrained", _raise_401)
+
+    # 1. Missing HF_TOKEN gives a clear Streamlit Secrets instruction.
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    with pytest.raises(RuntimeError, match="HF_TOKEN is missing") as exc_missing:
+        classifier.load_classifier(FINE_TUNED_MODEL_ID)
+    assert "secrets.toml" in str(exc_missing.value)
+    assert "Streamlit Community Cloud" in str(exc_missing.value)
+
+    # 2. Invalid HF_TOKEN reports auth failure and never leaks the token value.
+    fake_secret = "hf_TEST_NEVER_LEAK_TOKEN_987654"
+    monkeypatch.setenv("HF_TOKEN", fake_secret)
+    with pytest.raises(RuntimeError, match="failed authentication") as exc_invalid:
+        classifier.load_classifier(FINE_TUNED_MODEL_ID)
+    assert fake_secret not in str(exc_invalid.value)
+    assert "never logged" in str(exc_invalid.value)
+    clear_classifier_cache()

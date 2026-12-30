@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "generated_at_utc": "2026-12-30T06:04:23.614419+00:00",
+  "generated_at_utc": "2026-12-30T07:26:15.691429+00:00",
   "generated_by": "scripts/evaluate.py",
   "repeated_evaluation_disclosure": "The 108-image benchmark set (27 Celeb-DF real, 27 Celeb-DF face swaps, 27 OpenFakeTiny real, 27 OpenFakeTiny AI-generated) was evaluated more than once: (1) once on base buildborderless/CommunityForensics-DeepfakeDet-ViT, (2) once on the fine-tuned checkpoint for before-vs-after comparison using validation-only thresholds, and (3) once via the live private Hugging Face repo to record per-image three-verdict counts without re-tuning. No thresholds or hyperparameters were tuned on this set, but repeated evaluation increases optimism risk relative to a single untouched blind test.",
   "models": {
@@ -1884,7 +1884,8 @@
     "Small image benchmark (n=108: 54 real, 54 fake) drawn from the same two source datasets (Celeb-DF and OpenFakeTiny) used for fine-tuning, even though video IDs, identities, and image hashes were strictly excluded.",
     "The 108-image benchmark was evaluated more than once across base, fine-tuned comparison, and live-repo three-verdict passes; treat scores as directional screening evidence rather than a fresh blind test.",
     "Real-world generalization to your own smartphone photos, WhatsApp/social-media recompressed clips, heavy motion blur, extreme lighting, and newer unseen deepfake/AI generators has not been measured at scale.",
-    "In the Phase 6 smartphone video check (UniDataPro, n=10 clips), all 5 modern face-swaps landed in Inconclusive (median scores 0.070\u20130.804) rather than crossing FAKE_MIN=0.90, and Pairs 3\u20135 contain resolution and/or 'Magic Hour' watermark confounds.",
+    "In the Phase 6 smartphone video check (UniDataPro, n=10 clips), all 5 smartphone face swaps were Inconclusive (median scores 0.070\u20130.804) rather than crossing FAKE_MIN=0.90, and Pairs 3\u20135 contain resolution and/or 'Magic Hour' watermark confounds.",
+    "In a manual test, a real photo edited with Gemini (background, lighting, hairstyle) scored 0.4% and was missed (rated Likely Real). Generative photo edits that preserve natural facial texture can bypass the current classifier.",
     "High-sensitivity three-verdict bands (REAL_MAX=0.05, FAKE_MIN=0.90) reduce confident false positives and false negatives, but route 31.5% of the 108-image set (42.6% of face swaps) to Inconclusive.",
     "Full-frame video scoring (score_mode='full') feeds the entire RGB frame to the classifier, so in multi-person clips the score reflects all visible people rather than isolating only the tracked face crop.",
     "The fine-tuned default model (Glenn115/veriface-community-forensics-finetuned) is hosted privately because upstream training datasets carry non-commercial / restricted terms (OpenFake: CC-BY-NC-4.0; Celeb-DF: gated research terms). Do not redistribute weights publicly or deploy commercially.",

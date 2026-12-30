@@ -152,6 +152,36 @@ def _verify_community_forensics_config(cfg: Any) -> None:
         )
 
 
+def _wrap_hf_load_error(model_id: str, exc: Exception, has_token: bool) -> Exception:
+    """Turn Hugging Face auth/private-repo failures into a clear, token-safe error."""
+    exc_name = type(exc).__name__
+    msg = str(exc)
+    msg_low = msg.lower()
+    is_auth_or_missing_private = (
+        exc_name in {"GatedRepoError", "RepositoryNotFoundError", "LocalEntryNotFoundError"}
+        or "401" in msg
+        or "403" in msg
+        or "404" in msg
+        or "unauthorized" in msg_low
+        or "gated" in msg_low
+        or "repository not found" in msg_low
+        or "access" in msg_low and "token" in msg_low
+    )
+    if model_id == FINE_TUNED_MODEL_ID and is_auth_or_missing_private:
+        if not has_token:
+            return RuntimeError(
+                f"Private model '{model_id}' could not be loaded because HF_TOKEN is missing. "
+                "Add HF_TOKEN to .streamlit/secrets.toml (local) or Streamlit Community Cloud "
+                "(App settings -> Secrets), then reboot the app."
+            )
+        return RuntimeError(
+            f"Private model '{model_id}' failed authentication ({exc_name}). "
+            "Verify that HF_TOKEN in Streamlit Secrets is valid and has read access to the "
+            "private repository (token value is never logged)."
+        )
+    return exc
+
+
 def load_classifier(model_id: str = DEFAULT_MODEL_ID) -> LoadedClassifier:
     """Load and cache one classifier at a time (evicting any previously cached model)."""
     cached = _LOADED_CACHE.get(model_id)
@@ -162,22 +192,29 @@ def load_classifier(model_id: str = DEFAULT_MODEL_ID) -> LoadedClassifier:
     if _LOADED_CACHE:
         clear_classifier_cache()
 
-    hf_token = os.environ.get("HF_TOKEN") or None
+    raw_token = os.environ.get("HF_TOKEN")
+    hf_token = raw_token.strip() if raw_token and raw_token.strip() else None
 
-    if model_id in SIGMOID_FAKE_MODELS:
-        # Use CommunityForensics' own ViTImageProcessor (shortest_edge=440,
-        # center_crop=384, CLIP normalization) and single-logit sigmoid output.
-        processor = ViTImageProcessor.from_pretrained(model_id, token=hf_token)
-        model = ViTForImageClassification.from_pretrained(model_id, token=hf_token)
-        _verify_community_forensics_config(model.config)
-        id2label = {0: "Fake (sigmoid logit > threshold)"}
-        real_idx, fake_idx = -1, 0
-        output_mode: OutputMode = "sigmoid"
-    else:
-        processor = AutoImageProcessor.from_pretrained(model_id, token=hf_token)
-        model = AutoModelForImageClassification.from_pretrained(model_id, token=hf_token)
-        id2label, real_idx, fake_idx = resolve_label_indices(model.config.id2label)
-        output_mode = "softmax"
+    try:
+        if model_id in SIGMOID_FAKE_MODELS:
+            # Use CommunityForensics' own ViTImageProcessor (shortest_edge=440,
+            # center_crop=384, CLIP normalization) and single-logit sigmoid output.
+            processor = ViTImageProcessor.from_pretrained(model_id, token=hf_token)
+            model = ViTForImageClassification.from_pretrained(model_id, token=hf_token)
+            _verify_community_forensics_config(model.config)
+            id2label = {0: "Fake (sigmoid logit > threshold)"}
+            real_idx, fake_idx = -1, 0
+            output_mode: OutputMode = "sigmoid"
+        else:
+            processor = AutoImageProcessor.from_pretrained(model_id, token=hf_token)
+            model = AutoModelForImageClassification.from_pretrained(model_id, token=hf_token)
+            id2label, real_idx, fake_idx = resolve_label_indices(model.config.id2label)
+            output_mode = "softmax"
+    except Exception as exc:
+        wrapped = _wrap_hf_load_error(model_id, exc, has_token=hf_token is not None)
+        if wrapped is not exc:
+            raise wrapped from None
+        raise
 
     model.to(DEVICE)
     model.eval()
