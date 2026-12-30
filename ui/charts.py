@@ -119,3 +119,109 @@ def build_video_timeline_chart(result: AnalysisResult) -> go.Figure:
         },
     )
     return fig
+
+
+def build_binary_confusion_matrix_chart(
+    cm: dict[str, int],
+    title: str,
+) -> go.Figure:
+    """Build an interactive 2x2 Plotly confusion matrix (Fake = positive class)."""
+    tn = int(cm["tn"])
+    fp = int(cm["fp"])
+    fn = int(cm["fn"])
+    tp = int(cm["tp"])
+
+    # Rows = actual label (Real top, Fake bottom); Cols = predicted label (Real left, Fake right)
+    z = [[tn, fp], [fn, tp]]
+    total_real = max(1, tn + fp)
+    total_fake = max(1, fn + tp)
+    text = [
+        [f"TN<br><b>{tn}</b><br>{tn / total_real * 100:.1f}%", f"FP<br><b>{fp}</b><br>{fp / total_real * 100:.1f}%"],
+        [f"FN<br><b>{fn}</b><br>{fn / total_fake * 100:.1f}%", f"TP<br><b>{tp}</b><br>{tp / total_fake * 100:.1f}%"],
+    ]
+
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=z,
+            x=["Pred: Real", "Pred: Fake"],
+            y=["Actual: Real", "Actual: Fake"],
+            text=text,
+            texttemplate="%{text}",
+            textfont={"size": 13, "family": "JetBrains Mono, monospace", "color": COLORS["text"]},
+            colorscale=[
+                [0.0, "#131A26"],
+                [0.4, "#1E3354"],
+                [1.0, "#4F8CFF"],
+            ],
+            showscale=False,
+            hovertemplate="%{y}<br>%{x}<br>Count: %{z}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        title={"text": title, "font": {"size": 14, "color": COLORS["text"], "family": "Inter, sans-serif"}, "x": 0.02},
+        paper_bgcolor=COLORS["surface"],
+        plot_bgcolor=COLORS["background"],
+        font={"color": COLORS["text"], "family": "Inter, sans-serif", "size": 12},
+        height=290,
+        margin={"l": 92, "r": 20, "t": 44, "b": 46},
+        xaxis={"side": "bottom", "tickfont": {"family": "JetBrains Mono, monospace", "size": 11, "color": COLORS["muted"]}},
+        yaxis={"autorange": "reversed", "tickfont": {"family": "JetBrains Mono, monospace", "size": 11, "color": COLORS["muted"]}},
+        hoverlabel={
+            "bgcolor": COLORS["surface"],
+            "bordercolor": COLORS["border"],
+            "font": {"color": COLORS["text"], "family": "JetBrains Mono, monospace", "size": 12},
+        },
+    )
+    return fig
+
+
+def build_three_verdict_matrix_chart(
+    verdict_counts: dict[str, dict[str, int]],
+    title: str,
+) -> go.Figure:
+    """Build an interactive 2x3 Plotly matrix for Likely Real / Inconclusive / Likely AI-Manipulated."""
+    verdict_order = ["Likely Real", "Inconclusive", "Likely AI-Manipulated"]
+    real_row = [int(verdict_counts["real"].get(v, 0)) for v in verdict_order]
+    fake_row = [int(verdict_counts["fake"].get(v, 0)) for v in verdict_order]
+    real_tot = max(1, sum(real_row))
+    fake_tot = max(1, sum(fake_row))
+
+    z = [real_row, fake_row]
+    text = [
+        [f"<b>{v}</b><br>{v / real_tot * 100:.1f}%" for v in real_row],
+        [f"<b>{v}</b><br>{v / fake_tot * 100:.1f}%" for v in fake_row],
+    ]
+
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=z,
+            x=["Likely Real", "Inconclusive", "Likely AI-Manip."],
+            y=["Actual: Real", "Actual: Fake"],
+            text=text,
+            texttemplate="%{text}",
+            textfont={"size": 12, "family": "JetBrains Mono, monospace", "color": COLORS["text"]},
+            colorscale=[
+                [0.0, "#131A26"],
+                [0.45, "#1E3354"],
+                [1.0, "#4F8CFF"],
+            ],
+            showscale=False,
+            hovertemplate="%{y}<br>Verdict: %{x}<br>Count: %{z}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        title={"text": title, "font": {"size": 14, "color": COLORS["text"], "family": "Inter, sans-serif"}, "x": 0.02},
+        paper_bgcolor=COLORS["surface"],
+        plot_bgcolor=COLORS["background"],
+        font={"color": COLORS["text"], "family": "Inter, sans-serif", "size": 12},
+        height=260,
+        margin={"l": 92, "r": 20, "t": 44, "b": 46},
+        xaxis={"side": "bottom", "tickfont": {"family": "JetBrains Mono, monospace", "size": 10.5, "color": COLORS["muted"]}},
+        yaxis={"autorange": "reversed", "tickfont": {"family": "JetBrains Mono, monospace", "size": 11, "color": COLORS["muted"]}},
+        hoverlabel={
+            "bgcolor": COLORS["surface"],
+            "bordercolor": COLORS["border"],
+            "font": {"color": COLORS["text"], "family": "JetBrains Mono, monospace", "size": 12},
+        },
+    )
+    return fig

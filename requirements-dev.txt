@@ -1,3 +1,4 @@
-# Development & testing dependencies — Python 3.11 (Phase 2 verified pins)
+# Development & testing dependencies — Python 3.11 (Phase 6 verified pins)
 -r requirements.txt
+matplotlib==3.11.2
 pytest==9.2.0
