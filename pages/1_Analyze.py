@@ -100,6 +100,8 @@ def _classify_warning_banner(msg: str) -> tuple[str, str]:
         return "File Limit Exceeded", "error"
     if "model failed" in low or "failed to load" in low:
         return "Model Failed to Load", "error"
+    if "face detection failed" in low:
+        return "Face Detection Failed", "error"
     if "corrupt" in low or "unsupported" in low or "empty" in low or "unreadable" in low:
         return "Unreadable or Unsupported File", "error"
     if "tracked the same primary person" in low or "faces;" in low or "largest" in low:
@@ -171,6 +173,21 @@ def _run_analysis(upload_obj, raw_bytes: bytes, model_id: str, num_frames: int) 
             st.session_state["media_preview_bytes"] = raw_bytes
             st.write("Stage 3/4: Detecting face crop and scoring manipulation likelihood...")
             result = analyze_image(upload_obj, model_id=model_id)
+
+        face_det_error = (
+            next((w for w in result.warnings if w.lower().startswith("face detection failed")), None)
+            if result.fake_score is None
+            else None
+        )
+        if face_det_error is not None:
+            st.session_state["ui_error_title"] = "Face Detection Failed"
+            st.session_state["ui_error"] = (
+                f"{face_det_error}. The face detector crashed before scoring this file — "
+                "this is a runtime error, not an inconclusive result."
+            )
+            st.session_state["result"] = None
+            status.update(label="Face detection failed", state="error", expanded=False)
+            return
 
         st.write("Stage 4/4: Preparing verdict card, visuals, and downloadable JSON report...")
         st.session_state["result"] = result
@@ -280,6 +297,21 @@ if st.session_state["ui_error"]:
 result: AnalysisResult | None = st.session_state["result"]
 if result is None:
     render_empty_state()
+    render_limitations_note()
+    st.stop()
+
+face_det_crash = (
+    next((w for w in result.warnings if w.lower().startswith("face detection failed")), None)
+    if result.fake_score is None
+    else None
+)
+if face_det_crash is not None:
+    render_banner(
+        "Face Detection Failed",
+        f"{face_det_crash}. The face detector crashed before scoring this file — "
+        "this is a runtime error, not an inconclusive result.",
+        kind="error",
+    )
     render_limitations_note()
     st.stop()
 
