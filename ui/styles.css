@@ -760,6 +760,57 @@ p, li {
   text-decoration: underline !important;
 }
 
+/* Responsive wrapping table (Credits and licences on About) */
+.vf-table-wrap {
+  background-color: var(--vf-surface);
+  border: 1px solid var(--vf-border);
+  border-radius: var(--vf-radius);
+  overflow: hidden;
+  box-shadow: var(--vf-shadow);
+  margin: 8px 0 8px 0;
+}
+
+.vf-credits-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.9rem;
+}
+
+.vf-credits-table th {
+  text-align: left;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--vf-muted);
+  background-color: var(--vf-surface-subtle);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--vf-border);
+}
+
+.vf-credits-table td {
+  vertical-align: top;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--vf-border);
+  color: var(--vf-text);
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.vf-credits-table tr:last-child td {
+  border-bottom: none;
+}
+
+.vf-credits-table td:first-child {
+  font-weight: 600;
+}
+
+.vf-credits-table td:nth-child(2),
+.vf-credits-table td:nth-child(3) {
+  color: var(--vf-muted);
+}
+
 /* Legacy class support */
 .vf-card,
 .vf-step-card {
@@ -856,5 +907,46 @@ p, li {
 
   .vf-steps-divider {
     margin: 32px 0 24px 0;
+  }
+
+  .vf-credits-table thead {
+    display: none;
+  }
+
+  .vf-credits-table,
+  .vf-credits-table tbody,
+  .vf-credits-table tr,
+  .vf-credits-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .vf-credits-table tr {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--vf-border);
+  }
+
+  .vf-credits-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .vf-credits-table td {
+    border-bottom: none;
+    padding: 3px 0;
+  }
+
+  .vf-credits-table td::before {
+    content: attr(data-label) ": ";
+    font-weight: 600;
+    color: var(--vf-text);
+  }
+
+  .vf-credits-table td:first-child::before {
+    content: "";
+  }
+
+  .vf-credits-table td:first-child {
+    font-size: 0.94rem;
+    padding-bottom: 4px;
   }
 }

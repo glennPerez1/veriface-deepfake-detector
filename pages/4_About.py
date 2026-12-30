@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+
 import streamlit as st
 
 from ui.components import render_banner, render_limitations_note, render_top_nav
@@ -136,7 +138,31 @@ credits_rows = [
         "Licence / terms": "Upstream open-source licences",
     },
 ]
-st.dataframe(credits_rows, width="stretch", hide_index=True)
+rows_html = "".join(
+    "<tr>"
+    f'<td data-label="Component">{html.escape(r["Component"])}</td>'
+    f'<td data-label="Source">{html.escape(r["Source"])}</td>'
+    f'<td data-label="Licence / terms">{html.escape(r["Licence / terms"])}</td>'
+    "</tr>"
+    for r in credits_rows
+)
+st.markdown(
+    f"""
+    <div class="vf-table-wrap">
+      <table class="vf-credits-table">
+        <thead>
+          <tr>
+            <th style="width:27%;">Component</th>
+            <th style="width:39%;">Source</th>
+            <th style="width:34%;">Licence / terms</th>
+          </tr>
+        </thead>
+        <tbody>{rows_html}</tbody>
+      </table>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 # Single "not proof" note on this page; deletion already mentioned once in Privacy card above
 render_limitations_note(include_proof_note=True, include_privacy_note=False)
