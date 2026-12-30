@@ -260,3 +260,40 @@ def render_face_crop_panel(frame_result: FrameResult) -> None:
         f"</div>",
         unsafe_allow_html=True,
     )
+
+
+def render_suspicious_frames(result: AnalysisResult, top_n: int = 5) -> None:
+    """Render thumbnails of the top-N highest-scoring tracked face frames."""
+    if not result.frames:
+        return
+
+    ranked = sorted(
+        result.frames,
+        key=lambda fr: (fr.fake_score, fr.face.timestamp_s),
+        reverse=True,
+    )[:top_n]
+
+    st.markdown(f"#### Top {len(ranked)} Most Suspicious Frames")
+    st.caption(
+        "Highest-scoring tracked face crops ordered by model manipulation score "
+        "(a high score is a screening signal, not proof)."
+    )
+    cols = st.columns(len(ranked))
+    for rank, (col, fr) in enumerate(zip(cols, ranked), start=1):
+        score_pct = fr.fake_score * 100.0
+        if fr.fake_score < REAL_MAX:
+            tone = "#2FBF71"
+        elif fr.fake_score > FAKE_MIN:
+            tone = "#EF5B5B"
+        else:
+            tone = "#F2B134"
+        with col:
+            st.image(fr.face.image, width="stretch")
+            st.markdown(
+                f'<div class="vf-mono" style="font-size:0.78rem; line-height:1.4;">'
+                f'<span style="color:{tone}; font-weight:700;">#{rank} · {score_pct:.1f}%</span><br>'
+                f'<span class="vf-muted">t={fr.face.timestamp_s:.2f}s · f={fr.face.frame_index}</span><br>'
+                f'<span class="vf-muted">det={fr.face.det_confidence:.2f}</span>'
+                f"</div>",
+                unsafe_allow_html=True,
+            )

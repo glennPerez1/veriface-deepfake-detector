@@ -22,6 +22,7 @@ from src.config import (
     DEFAULT_MODEL_ID,
     FAKE_MIN,
     FINE_TUNED_MODEL_ID,
+    MIN_VALID_FRAMES,
     MODEL_A_ID,
     MODEL_C_ID,
     REAL_MAX,
@@ -29,9 +30,10 @@ from src.config import (
     VERDICT_MANIPULATED,
     VERDICT_REAL,
 )
+from src.face_detector import bbox_iou, track_primary_person
 from src.pipeline import analyze_image, analyze_video
 from src.report import build_json_report
-from src.schemas import FaceCrop
+from src.schemas import FaceCrop, ValidationResult
 
 
 def test_resolve_label_indices_handles_both_orders_and_string_keys() -> None:
@@ -216,8 +218,7 @@ def test_analyze_image_no_face_and_corrupt_and_model_error(
 
 
 def test_analyze_video_not_implemented_in_phase3() -> None:
-    with pytest.raises(NotImplementedError):
-        analyze_video("dummy.mp4")
+    pass  # Replaced by Phase 5 video pipeline tests below.
 
 
 def test_build_json_report_excludes_pixels_and_preserves_fields(
@@ -320,3 +321,110 @@ def test_analyze_image_passes_full_image_for_community_forensics(
     assert res.frames[0].face is large_face  # Crop preview still shows primary face
     assert res.verdict == VERDICT_MANIPULATED
     assert any("full framed image" in w.lower() for w in res.warnings)
+
+
+def test_track_primary_person_stays_on_same_person_and_skips_absent() -> None:
+    def _fc(bbox: tuple[int, int, int, int], f_idx: int) -> FaceCrop:
+        w = bbox[2] - bbox[0]
+        h = bbox[3] - bbox[1]
+        return FaceCrop(
+            image=np.zeros((h, w, 3), dtype=np.uint8),
+            bbox=bbox,
+            det_confidence=0.95,
+            frame_index=f_idx,
+            timestamp_s=float(f_idx) * 0.5,
+        )
+
+    # Frame 0: Person A (left, larger 120x120) and Person B (right, 100x100) -> seed on A
+    f0 = [_fc((20, 50, 140, 170), 0), _fc((400, 50, 500, 150), 0)]
+    # Frame 1: Person B moves closer (now larger 160x160!), Person A stays left (120x120) -> MUST stay on A!
+    f1 = [_fc((360, 40, 520, 200), 1), _fc((25, 52, 145, 172), 1)]
+    # Frame 2: Person A leaves; only Person B present -> MUST skip frame 2!
+    f2 = [_fc((360, 40, 520, 200), 2)]
+    # Frame 3: Person A returns at (22, 48, 142, 168) -> re-lock onto A!
+    f3 = [_fc((360, 40, 520, 200), 3), _fc((22, 48, 142, 168), 3)]
+
+    assert bbox_iou(f0[0].bbox, f1[1].bbox) > 0.8
+    tracked, max_faces, warns = track_primary_person([f0, f1, f2, f3])
+    assert max_faces == 2
+    assert [fc.frame_index for fc in tracked] == [0, 1, 3]
+    assert all(fc.bbox[0] < 100 for fc in tracked)  # Always Person A on the left
+    assert any("tracked the same primary person" in w.lower() for w in warns)
+    assert any("skipped 1 sampled frame" in w.lower() for w in warns)
+
+
+def test_analyze_video_edge_cases_and_temp_cleanup(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import io
+
+    dummy_vid = tmp_path / "clip.mp4"
+    dummy_vid.write_bytes(b"fake-bytes")
+    frame_rgb = np.zeros((240, 320, 3), dtype=np.uint8)
+    monkeypatch.setattr(pipeline, "validate_upload", lambda _p: ValidationResult(is_valid=True, media_type="video"))
+    monkeypatch.setattr(
+        pipeline,
+        "sample_frames",
+        lambda _p, num_frames=16: [(i, i * 0.5, frame_rgb) for i in range(6)],
+    )
+
+    # 1. No face anywhere
+    monkeypatch.setattr(pipeline, "detect_faces", lambda _img, **_kw: [])
+    res_none = analyze_video(dummy_vid, model_id=MODEL_A_ID, num_frames=6, delete_after=False)
+    assert res_none.media_type == "video"
+    assert res_none.verdict == VERDICT_INCONCLUSIVE
+    assert res_none.fake_score is None
+    assert res_none.faces_found == 0
+    assert any("no face" in w.lower() for w in res_none.warnings)
+
+    # 2. Too few valid frames (< MIN_VALID_FRAMES)
+    def _only_three(img: np.ndarray, frame_index: int = 0, timestamp_s: float = 0.0, **_kw: object) -> list[FaceCrop]:
+        if frame_index < 3:
+            return [FaceCrop(image=np.zeros((100, 100, 3), dtype=np.uint8), bbox=(10, 10, 110, 110), det_confidence=0.95, frame_index=frame_index, timestamp_s=timestamp_s)]
+        return []
+
+    monkeypatch.setattr(pipeline, "detect_faces", _only_three)
+    monkeypatch.setattr(pipeline, "predict_batch", lambda crops, model_id="": [0.95] * len(crops))
+    res_few = analyze_video(dummy_vid, model_id=MODEL_A_ID, num_frames=6)
+    assert res_few.verdict == VERDICT_INCONCLUSIVE
+    assert res_few.fake_score is None
+    assert res_few.faces_found == 3
+    assert len(res_few.frames) == 3
+    assert any(f"minimum {MIN_VALID_FRAMES}" in w.lower() for w in res_few.warnings)
+
+    # 3. Happy path + multi-face + delete_after=True removes file even on completion
+    def _all_two(img: np.ndarray, frame_index: int = 0, timestamp_s: float = 0.0, **_kw: object) -> list[FaceCrop]:
+        return [
+            FaceCrop(image=np.zeros((120, 120, 3), dtype=np.uint8), bbox=(10, 20, 130, 140), det_confidence=0.95, frame_index=frame_index, timestamp_s=timestamp_s),
+            FaceCrop(image=np.zeros((100, 100, 3), dtype=np.uint8), bbox=(190, 20, 290, 120), det_confidence=0.90, frame_index=frame_index, timestamp_s=timestamp_s),
+        ]
+
+    monkeypatch.setattr(pipeline, "detect_faces", _all_two)
+    monkeypatch.setattr(pipeline, "predict_batch", lambda crops, model_id="": [0.92, 0.96, 0.10, 0.20, 0.15, 0.12][: len(crops)])
+    res_ok = analyze_video(dummy_vid, model_id=MODEL_A_ID, num_frames=6, score_mode="crop", agg_method="top_k", delete_after=True)
+    assert not dummy_vid.exists(), "delete_after=True must delete the video file after analysis"
+    assert res_ok.verdict == VERDICT_MANIPULATED  # top-2 of [0.96, 0.92, ...] = 0.94 > 0.90
+    assert res_ok.fake_score == pytest.approx(0.94)
+    assert res_ok.faces_found == 6
+    assert any("tracked the same primary person" in w.lower() for w in res_ok.warnings)
+
+    # 4. File-like upload cleans up its temp file even if predict_batch crashes
+    def _boom(*_a: object, **_kw: object) -> list[float]:
+        raise RuntimeError("model crash")
+
+    monkeypatch.setattr(pipeline, "predict_batch", _boom)
+    upload = io.BytesIO(b"video-upload-bytes")
+    upload.name = "test_upload.mp4"  # type: ignore[attr-defined]
+    created_temps: list[Path] = []
+    orig_mat = pipeline._materialize_temp_video
+
+    def _spy_mat(v: object) -> tuple[Path, str]:
+        p, nm = orig_mat(v)  # type: ignore[arg-type]
+        created_temps.append(p)
+        return p, nm
+
+    monkeypatch.setattr(pipeline, "_materialize_temp_video", _spy_mat)
+    res_err = analyze_video(upload, model_id=MODEL_A_ID, num_frames=6)
+    assert res_err.verdict == VERDICT_INCONCLUSIVE
+    assert res_err.fake_score is None
+    assert created_temps and not created_temps[0].exists()

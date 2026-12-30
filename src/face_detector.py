@@ -178,3 +178,130 @@ def select_primary_face(
         )
 
     return primary, warnings
+
+
+def bbox_iou(
+    box_a: tuple[int, int, int, int], box_b: tuple[int, int, int, int]
+) -> float:
+    """Compute Intersection-over-Union (IoU) between two (x1, y1, x2, y2) boxes."""
+    ax1, ay1, ax2, ay2 = box_a
+    bx1, by1, bx2, by2 = box_b
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+    inter = max(0, ix2 - ix1) * max(0, iy2 - iy1)
+    if inter == 0:
+        return 0.0
+    area_a = max(0, ax2 - ax1) * max(0, ay2 - ay1)
+    area_b = max(0, bx2 - bx1) * max(0, by2 - by1)
+    union = area_a + area_b - inter
+    return float(inter / union) if union > 0 else 0.0
+
+
+def _normalized_center_distance(
+    box_a: tuple[int, int, int, int], box_b: tuple[int, int, int, int]
+) -> float:
+    """Compute center distance normalized by the reference box's larger side."""
+    acx = (box_a[0] + box_a[2]) / 2.0
+    acy = (box_a[1] + box_a[3]) / 2.0
+    bcx = (box_b[0] + box_b[2]) / 2.0
+    bcy = (box_b[1] + box_b[3]) / 2.0
+    ref_size = max(1.0, float(max(box_a[2] - box_a[0], box_a[3] - box_a[1])))
+    dist = ((acx - bcx) ** 2 + (acy - bcy) ** 2) ** 0.5
+    return dist / ref_size
+
+
+def _box_area_ratio(
+    box_a: tuple[int, int, int, int], box_b: tuple[int, int, int, int]
+) -> float:
+    """Compute area_b / area_a safely."""
+    area_a = max(1, (box_a[2] - box_a[0]) * (box_a[3] - box_a[1]))
+    area_b = max(1, (box_b[2] - box_b[0]) * (box_b[3] - box_b[1]))
+    return float(area_b / area_a)
+
+
+def track_primary_person(
+    frame_detections: list[list[FaceCrop]],
+    *,
+    iou_threshold: float = 0.25,
+    max_center_dist: float = 1.25,
+    min_area_ratio: float = 0.4,
+    max_area_ratio: float = 2.5,
+    min_face_px: int = MIN_FACE_PX,
+) -> tuple[list[FaceCrop], int, list[str]]:
+    """Track the same person across sampled video frames.
+
+    Seeds on the largest face in the first frame containing a detection, then on each
+    subsequent frame matches the detection with highest IoU (>= iou_threshold), or
+    falling back to the closest compatible-scale center (<= max_center_dist). If the
+    tracked person is absent in a frame, that frame is skipped rather than jumping to
+    a different person.
+
+    Returns:
+        (tracked_crops, max_faces_in_any_frame, warnings)
+    """
+    tracked: list[FaceCrop] = []
+    ref_bbox: tuple[int, int, int, int] | None = None
+    max_faces = 0
+    small_count = 0
+    skipped_absent = 0
+
+    for faces in frame_detections:
+        max_faces = max(max_faces, len(faces))
+        if not faces:
+            continue
+
+        chosen: FaceCrop | None = None
+        if ref_bbox is None:
+            # Seed with the largest face (detect_faces returns largest-first).
+            chosen = max(faces, key=_bbox_area)
+        else:
+            best_iou = -1.0
+            best_iou_face: FaceCrop | None = None
+            for fc in faces:
+                iou = bbox_iou(ref_bbox, fc.bbox)
+                if iou >= iou_threshold and iou > best_iou:
+                    best_iou = iou
+                    best_iou_face = fc
+
+            if best_iou_face is not None:
+                chosen = best_iou_face
+            else:
+                best_dist = float("inf")
+                best_dist_face: FaceCrop | None = None
+                for fc in faces:
+                    dist = _normalized_center_distance(ref_bbox, fc.bbox)
+                    ratio = _box_area_ratio(ref_bbox, fc.bbox)
+                    if (
+                        dist <= max_center_dist
+                        and min_area_ratio <= ratio <= max_area_ratio
+                        and dist < best_dist
+                    ):
+                        best_dist = dist
+                        best_dist_face = fc
+                chosen = best_dist_face
+
+        if chosen is None:
+            skipped_absent += 1
+            continue
+
+        ref_bbox = chosen.bbox
+        tracked.append(chosen)
+        ch, cw = chosen.image.shape[:2]
+        if min(ch, cw) < min_face_px:
+            small_count += 1
+
+    warnings: list[str] = []
+    if max_faces > 1:
+        warnings.append(
+            f"Detected up to {max_faces} faces in a frame; tracked the same primary person across sampled frames."
+        )
+    if skipped_absent > 0:
+        warnings.append(
+            f"Skipped {skipped_absent} sampled frame(s) where the tracked person was not matched."
+        )
+    if small_count > 0:
+        warnings.append(
+            f"{small_count} tracked face crop(s) are smaller than {min_face_px} px; scores may be less reliable."
+        )
+
+    return tracked, max_faces, warnings
