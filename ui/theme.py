@@ -9,20 +9,21 @@ import streamlit as st
 _STYLES_PATH = Path(__file__).resolve().parent / "styles.css"
 
 COLORS = {
-    "background": "#0B0F17",
-    "surface": "#131A26",
-    "border": "#243044",
-    "text": "#E8EDF5",
-    "muted": "#94A3B8",
-    "accent": "#4F8CFF",
-    "real": "#2FBF71",
-    "inconclusive": "#F2B134",
-    "manipulated": "#EF5B5B",
+    "background": "#F7F9FC",
+    "surface": "#FFFFFF",
+    "surface_subtle": "#F0F4FA",
+    "border": "#E2E8F0",
+    "text": "#101B33",
+    "muted": "#56627A",
+    "accent": "#2F5BEA",
+    "real": "#137A4B",
+    "inconclusive": "#9A6400",
+    "manipulated": "#C4332F",
 }
 
 
 def apply_theme() -> None:
-    """Inject VeriFace's forensic-lab stylesheet once per Streamlit run."""
+    """Inject VeriFace's light Manrope stylesheet once per Streamlit run."""
     if _STYLES_PATH.exists():
         css = _STYLES_PATH.read_text(encoding="utf-8")
         st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
